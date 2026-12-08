@@ -14,8 +14,8 @@ async function getAvailablePort() {
 async function waitForServer(url) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
-      const response = await fetch(url);
-      if (response.ok) return;
+      await fetch(url);
+      return;
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
