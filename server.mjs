@@ -3,10 +3,43 @@ import { readFile } from "node:fs/promises";
 import { classify } from "./mock-ai.mjs";
 
 const html = await readFile(new URL("./index.html", import.meta.url));
+const allowedTopics = new Set(["delivery", "pricing", "other"]);
+const modelTimeoutMs = 300;
 
 function json(response, status, body) {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   response.end(JSON.stringify(body));
+}
+
+function manualReview(response) {
+  return json(response, 200, {
+    status: "manual_review",
+    topic: null,
+    draft: null,
+  });
+}
+
+async function getTriage(text) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), modelTimeoutMs);
+
+  try {
+    const result = JSON.parse(await classify(text, { signal: controller.signal }));
+    if (
+      result === null ||
+      typeof result !== "object" ||
+      !allowedTopics.has(result.topic) ||
+      typeof result.draft !== "string" ||
+      result.draft.trim() === ""
+    ) {
+      return null;
+    }
+    return result;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function handleTriage(request, response) {
@@ -29,8 +62,13 @@ async function handleTriage(request, response) {
   }
 
   const { text } = payload;
-  const result = JSON.parse(await classify(text));
-  return json(response, 200, { status: "ready", ...result });
+  const result = await getTriage(text);
+  if (result === null) return manualReview(response);
+  return json(response, 200, {
+    status: "ready",
+    topic: result.topic,
+    draft: result.draft,
+  });
 }
 
 createServer(async (request, response) => {
